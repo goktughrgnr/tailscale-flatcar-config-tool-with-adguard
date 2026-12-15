@@ -286,29 +286,36 @@ async function updatePreview() {
             
             if (!isAdGuardIp(dnsIp)) throw new Error('Enter a valid AdGuard Tailscale IP');
 
-            // Add resolv.conf file
-            if (!orderedConfig.storage.files.some(f => f.path === '/etc/resolv.conf')) {
-                orderedConfig.storage.files.push({
-                    path: '/etc/resolv.conf',
-                    overwrite: true,
-                    contents: {
-                        source: `data:,nameserver%20${dnsIp}%0A`
-                    },
-                    mode: 420
-                });
-            }
-            
-            // Add systemd-resolved.conf file
-            if (!orderedConfig.storage.files.some(f => f.path === '/etc/systemd/resolved.conf')) {
-                orderedConfig.storage.files.push({
-                    path: '/etc/systemd/resolved.conf',
-                    overwrite: true,
-                    contents: {
-                        source: `data:,%5BResolve%5D%0ADNS%3D${dnsIp}%0A`
-                    },
-                    mode: 420
-                });
-            }
+            // Keep DHCP DNS available while Docker pulls the image and Tailscale connects.
+            orderedConfig.storage.links ??= [];
+            orderedConfig.storage.links.push({
+                path: '/etc/resolv.conf',
+                target: '/run/systemd/resolve/stub-resolv.conf',
+                overwrite: true
+            });
+
+            // Route general queries only after a successful link-specific DNS lookup.
+            const probe = 'timeout 5 resolvectl --interface=tailscale0 --protocol=dns --cache=no --type=NS query example.com. > /dev/null';
+            orderedConfig.systemd.units.push({
+                name: 'adguard-dns.service',
+                enabled: true,
+                contents: `[Unit]
+Description=Use AdGuard Home while DNS is reachable over Tailscale
+After=tailscale.service systemd-resolved.service
+Wants=systemd-resolved.service
+
+[Service]
+ExecStartPre=/usr/bin/resolvectl default-route tailscale0 no
+ExecStartPre=/usr/bin/resolvectl dns tailscale0 ${dnsIp}
+ExecStart=/usr/bin/bash -ec '${probe}; resolvectl domain tailscale0 "~."; while sleep 30; do ${probe}; done'
+ExecStopPost=-/usr/bin/resolvectl revert tailscale0
+Restart=always
+RestartSec=15s
+
+[Install]
+WantedBy=multi-user.target
+`
+            });
         }
 
         document.getElementById('configPreview').textContent = JSON.stringify(orderedConfig, null, 2);
