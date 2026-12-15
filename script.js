@@ -47,6 +47,15 @@ function compressToGzipBase64(text) {
     }
 }
 
+function isAdGuardIp(value) {
+    const ip = value.trim();
+    const parts = ip.split('.');
+    return parts.length === 4 && parts[0] === '100' &&
+        parts.every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255) &&
+        Number(parts[1]) >= 64 && Number(parts[1]) <= 127 &&
+        ip !== '100.100.100.100';
+}
+
 function validateInputs() {
     const tailscaleInput = document.getElementById('tailscaleKey');
     const sshEnabled = document.getElementById('sshEnabled').checked;
@@ -60,22 +69,12 @@ function validateInputs() {
     // Validate AdGuard DNS IP if enabled
     const adguardEnabled = document.getElementById('enableAdGuardDNS').checked;
     const adguardDnsIp = document.getElementById('adguardDnsIp').value.trim();
-    const ipRegex = /^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
-    const isAdguardValid = !adguardEnabled || (adguardEnabled && ipRegex.test(adguardDnsIp));
-    
-    if (adguardEnabled && adguardDnsIp) {
-        if (ipRegex.test(adguardDnsIp)) {
-            document.getElementById('adguardDnsIp').classList.remove('invalid');
-        } else {
-            document.getElementById('adguardDnsIp').classList.add('invalid');
-        }
-    } else {
-        document.getElementById('adguardDnsIp').classList.remove('invalid');
-    }
-    
+    const isAdguardValid = !adguardEnabled || isAdGuardIp(adguardDnsIp);
+    document.getElementById('adguardDnsIp').classList.toggle('invalid', !isAdguardValid);
+
     const copyButton = document.querySelector('.copy-button');
     const generateButton = document.querySelector('button.button');
-    
+
     // Update Tailscale input validation state
     if (tailscaleInput.value.trim()) {
         if (isTailscaleValid) {
@@ -135,7 +134,6 @@ function initPage() {
     document.getElementById('rebootTime').value = '02:00';
     document.getElementById('rebootWindow').value = 1;
     document.getElementById('enableAdGuardDNS').checked = false;
-    document.getElementById('adguardDnsIp').value = '100.100.100.100';
 
     // Initialize visibility
     updateVisibility();
@@ -286,6 +284,8 @@ async function updatePreview() {
         if (adguardEnabled) {
             const dnsIp = document.getElementById('adguardDnsIp').value.trim();
             
+            if (!isAdGuardIp(dnsIp)) throw new Error('Enter a valid AdGuard Tailscale IP');
+
             // Add resolv.conf file
             if (!orderedConfig.storage.files.some(f => f.path === '/etc/resolv.conf')) {
                 orderedConfig.storage.files.push({
@@ -308,16 +308,6 @@ async function updatePreview() {
                     },
                     mode: 420
                 });
-            }
-            
-            // Update Tailscale service to advertise DNS route
-            if (tailscaleService && tailscaleService.contents) {
-                if (!tailscaleService.contents.includes(`--advertise-routes=${dnsIp}/32`)) {
-                    tailscaleService.contents = tailscaleService.contents.replace(
-                        /-e TS_EXTRA_ARGS="--advertise-exit-node"/,
-                        `-e TS_EXTRA_ARGS="--advertise-exit-node --advertise-routes=${dnsIp}/32"`
-                    );
-                }
             }
         }
 
@@ -349,8 +339,8 @@ async function generateConfig() {
             {
                 id: 'adguardDnsIp',
                 check: () => document.getElementById('enableAdGuardDNS').checked,
-                message: 'Invalid AdGuard Home DNS IP address! Must be a Tailscale IP (100.x.y.z)',
-                validate: (value) => /^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(value.trim())
+                message: 'Invalid AdGuard Home DNS IP address! Enter your server\'s Tailscale IPv4 address',
+                validate: isAdGuardIp
             }
         ];
 

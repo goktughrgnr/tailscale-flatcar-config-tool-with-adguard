@@ -11,7 +11,7 @@ Enhanced version of the original [Tailscale Flatcar Config Tool](https://jakelmg
 - Sets up automatic OS updates with configurable reboot windows
 - Configures SSH access with your public key
 - **AdGuard Home DNS Integration**: Configure your Flatcar Linux to use AdGuard Home as DNS server
-- Automatically advertises DNS routes through Tailscale
+- Uses an existing AdGuard Home server on the tailnet. Enter its Tailscale IPv4 address, excluding the reserved Quad100 address (100.100.100.100).
 
 ## How to Use
 
